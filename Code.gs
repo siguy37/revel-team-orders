@@ -9,6 +9,7 @@
 const ADMIN_EMAIL = 'admin@eatrevelkitchen.com';
 const CC_EMAILS = 'simon@eatrevelkitchen.com,angelica@eatrevelkitchen.com';
 const TAX_FOLDER_NAME = 'Team Order Tax Forms';   // created in your Drive on first upload
+const SHEET_ID = '1I9VPpeC4_kr1AD81N4aiUEMSqn1FZfplJoKrQZVmFCE'; // the "Revel Team Orders" Google Sheet
 
 // ===== entry point =====
 function doPost(e) {
@@ -32,7 +33,7 @@ function doGet() {
 
 // ===== sheets =====
 function sheet_(name, headers) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = SpreadsheetApp.openById(SHEET_ID);
   let sh = ss.getSheetByName(name);
   if (!sh) { sh = ss.insertSheet(name); sh.appendRow(headers); sh.setFrozenRows(1); }
   return sh;

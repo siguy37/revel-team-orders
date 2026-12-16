@@ -3,7 +3,9 @@
 The page works in two modes. With no backend it saves orders in one browser only (preview). Connect it to a Google Sheet and every link works for everyone, and submitted orders email admin@ automatically.
 
 ## 1. Create the order sheet (5 minutes)
-1. In Google Drive (admin@eatrevelkitchen.com), create a new Google Sheet named **Revel Team Orders**.
+**Status: live.** The sheet "Revel Team Orders" (simon@eatrevelkitchen.com Drive) and the "Revel Team Orders Backend" Apps Script are set up, and index.html points at the backend. The steps below are for rebuilding it.
+
+1. In Google Drive, create a new Google Sheet named **Revel Team Orders**.
 2. Extensions › **Apps Script**. Delete what's there, paste all of `Code.gs`, click Save.
 3. Click **Deploy › New deployment** › gear icon › **Web app**.
    - Execute as: **Me**
