@@ -261,7 +261,7 @@ function homeView(){
  <div class="step"><div class="dot"><small>STEP</small><b>3</b></div><h2>Extras</h2></div>
  <label class="check"><input type="checkbox" id="f-tax"> We're tax-exempt</label>
  <div id="taxW" hidden><div class="grid2"><div class="fld"><label for="f-taxid">Federal tax ID (EIN) <i>*</i></label><input type="text" id="f-taxid" maxlength="40" autocomplete="off" placeholder="e.g. 43-0653611"></div><div class="fld"><label for="f-taxdoc">Tax-exempt certificate <i>*</i></label><input type="file" id="f-taxdoc" accept=".pdf,image/*"></div></div><p class="mut" style="margin-top:6px">PDF or photo, up to 8 MB. It goes to Revel with your order.</p></div>
- <div class="fld" style="margin-top:8px"><label for="f-notes">Notes for the kitchen</label><textarea id="f-notes" maxlength="500" placeholder="Allergies, drop-off instructions, utensils, plates…"></textarea></div>
+ <div class="fld" style="margin-top:8px"><label for="f-notes">Notes</label><textarea id="f-notes" maxlength="500" placeholder="Allergies, drop-off instructions, utensils, plates…"></textarea></div>
  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:18px"><button class="btn pk" type="submit">Create our order link</button><span class="msg" id="nmsg" role="status"></span></div>
  </form></section>
  <aside><div class="how"><h3>How it works</h3><ol>
@@ -387,7 +387,7 @@ async function orderView(id){
   const lines=[`TEAM ORDER: ${order.team}`,`${fmtDate(order.date)} at ${fmtTime(order.time)} · ${order.mode}${order.mode==="Delivery"?" to "+order.address:" at "+order.location}`,`Revel location: ${order.location}`,`Organizer: ${order.organizer} · ${order.phone} · ${order.email}`,`Tax-exempt: ${order.taxExempt?"Yes (tax ID and certificate sent separately)":"No"}`,"",`MEALS BY NAME (${items.length} items)`];
   [...items].sort((a,b)=>a.person.localeCompare(b.person)).forEach(i=>lines.push(`- ${i.person}: ${i.item}${i.details?" ("+i.details+")":""}${i.notes?" Request: "+i.notes:""} ${money(+i.price||0)}`));
   lines.push("",`Menu total: ${money(items.reduce((s,i)=>s+(+i.price||0),0))}`);
-  if(order.notes)lines.push("","Kitchen notes: "+order.notes);
+  if(order.notes)lines.push("","Notes: "+order.notes);
   return lines.join("\n");
  }
  function countsHtml(){const cnt={};items.forEach(i=>cnt[i.item]=(cnt[i.item]||0)+1);const cl=Object.entries(cnt).sort((a,b)=>b[1]-a[1]);return cl.length?`<span class="lb">Kitchen count</span><ul class="counts">${cl.map(([k,v])=>`<li><span>${esc(k)}</span><b>${v}</b></li>`).join("")}</ul>`:""}
