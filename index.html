@@ -291,19 +291,19 @@ async function orderView(id){
  }
  let pick={};
  function builder(it){
-  const b=it.b;const st=pick.__style||(b.style?b.style[0]:"");
+  const b=it.b||{opts:[]};const st=pick.__style||(b.style?b.style[0]:"");
   return `<div class="build" id="bld"><h3>${esc(it.n)}</h3>
   ${b.style?`<div class="opt"><div class="lb">Make it a</div><div class="seg" data-style>${b.style.map(s=>`<button type="button" aria-pressed="${s===st}" data-s="${esc(s)}">${esc(s)}</button>`).join("")}</div></div>`:""}
   ${b.opts.map((o,oi)=>`<div class="opt"><div class="lb"><span>${esc(o.k)}${o.req?' <i style="color:var(--pinkt);font-style:normal">*</i>':""}</span><em>${o.note?esc(o.note)+" · ":""}pick up to ${o.max}</em></div><div class="chips" data-o="${oi}">${o.l.map(x=>`<button type="button" class="chip" aria-pressed="${(pick[o.k]||[]).includes(x)}" data-v="${esc(x)}">${esc(x)}</button>`).join("")}</div></div>`).join("")}
   ${b.side?`<label class="check"><input type="checkbox" id="side" ${pick.__side?"checked":""}> Sauce or dressing on the side</label>`:""}
-  <div class="fld" style="margin-top:8px"><label for="bnote">Anything else?</label><input type="text" id="bnote" maxlength="140" placeholder="e.g. no pickled onions, gluten-free" value="${esc(pick.__note||"")}"></div>
+  <div class="fld" style="margin-top:8px"><label for="bnote">Special request <span style="font-family:Barlow,sans-serif;text-transform:none;font-weight:500;color:var(--mut)">(optional)</span></label><input type="text" id="bnote" maxlength="140" placeholder="e.g. no onions, extra sauce, dressing on the side, allergy" value="${esc(pick.__note||"")}"></div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><button class="btn pk" type="button" data-add>Add to the order</button><button class="btn" type="button" data-cancel>Cancel</button></div></div>`;
  }
  async function onItems(e){
   const g=MENU[cat];
   const ab=e.target.closest("button[data-i]");
-  if(ab){const it=g.items[+ab.dataset.i];if(it.b){open=open===+ab.dataset.i?null:+ab.dataset.i;pick={};renderMenu();const el=$("#bld");if(el)el.scrollIntoView({block:"nearest",behavior:"smooth"});return}return addItem(it,"",ab)}
-  const bld=e.target.closest("#bld");if(!bld)return;const it=g.items[open];const bt=it.b;
+  if(ab){const it=g.items[+ab.dataset.i];open=open===+ab.dataset.i?null:+ab.dataset.i;pick={};renderMenu();const el=$("#bld");if(el){el.scrollIntoView({block:"nearest",behavior:"smooth"});if(!it.b)$("#bnote")?.focus()}return}
+  const bld=e.target.closest("#bld");if(!bld)return;const it=g.items[open];const bt=it.b||{opts:[]};
   pick.__note=$("#bnote").value;pick.__side=$("#side")?.checked;
   const ch=e.target.closest(".chip");
   if(ch){const o=bt.opts[+ch.parentElement.dataset.o];const arr=pick[o.k]||(pick[o.k]=[]);const v=ch.dataset.v;const at=arr.indexOf(v);
@@ -334,7 +334,7 @@ async function orderView(id){
   const by={};items.forEach(i=>{(by[i.person.trim().toLowerCase()]||(by[i.person.trim().toLowerCase()]={n:i.person.trim(),l:[]})).l.push(i)});
   const ppl=Object.values(by).sort((a,b)=>a.n.localeCompare(b.n));
   const sub=items.reduce((s,i)=>s+(+i.price||0),0);
-  $("#tkb").innerHTML=ppl.length?ppl.map(p=>`<div class="who"><div><span>${esc(p.n)}</span><span class="mut">${p.l.length} item${p.l.length>1?"s":""}</span></div>${p.l.map(i=>{const can=!closed()&&(mem.tokens[i.id]||isOrg);return `<div class="ln ${mem.tokens[i.id]?"mine":""}"><span>${esc(i.item)}${i.details?`<span class="d">${esc(i.details)}</span>`:""}${i.notes?`<span class="d">Note: ${esc(i.notes)}</span>`:""}</span><span class="p">${money(+i.price||0)}</span>${can?`<button class="x" type="button" data-rm="${esc(i.id)}" aria-label="Remove ${esc(i.item)} for ${esc(p.n)}">×</button>`:"<span></span>"}</div>`}).join("")}</div>`).join(""):`<p class="empty">No meals yet. Add yours first, then share the link.</p>`;
+  $("#tkb").innerHTML=ppl.length?ppl.map(p=>`<div class="who"><div><span>${esc(p.n)}</span><span class="mut">${p.l.length} item${p.l.length>1?"s":""}</span></div>${p.l.map(i=>{const can=!closed()&&(mem.tokens[i.id]||isOrg);return `<div class="ln ${mem.tokens[i.id]?"mine":""}"><span>${esc(i.item)}${i.details?`<span class="d">${esc(i.details)}</span>`:""}${i.notes?`<span class="d">Request: ${esc(i.notes)}</span>`:""}</span><span class="p">${money(+i.price||0)}</span>${can?`<button class="x" type="button" data-rm="${esc(i.id)}" aria-label="Remove ${esc(i.item)} for ${esc(p.n)}">×</button>`:"<span></span>"}</div>`}).join("")}</div>`).join(""):`<p class="empty">No meals yet. Add yours first, then share the link.</p>`;
   $("#tkf").innerHTML=`<div class="row"><span>${ppl.length} ${ppl.length===1?"person":"people"} · ${items.length} items</span><span>${money(sub)}</span></div>${order.taxExempt?`<div class="row mut"><span>Tax-exempt</span><span>$0.00 tax</span></div>`:`<div class="row mut"><span>Tax</span><span>on invoice</span></div>`}<div class="row big"><span>Menu total</span><span>${money(sub)}</span></div><p class="mut">Final total, delivery and any add-ons are on your Toast invoice.</p>`;
   $("#mobt").textContent=`${items.length} items · ${money(sub)}`;
  }
@@ -344,7 +344,7 @@ async function orderView(id){
 
  function emailText(){
   const lines=[`TEAM ORDER: ${order.team}`,`${fmtDate(order.date)} at ${fmtTime(order.time)} · ${order.mode}${order.mode==="Delivery"?" to "+order.address:" at "+order.location}`,`Revel location: ${order.location}`,`Organizer: ${order.organizer} · ${order.phone} · ${order.email}`,`Tax-exempt: ${order.taxExempt?"Yes":"No"}`,"",`MEALS BY NAME (${items.length} items)`];
-  [...items].sort((a,b)=>a.person.localeCompare(b.person)).forEach(i=>lines.push(`- ${i.person}: ${i.item}${i.details?" ("+i.details+")":""}${i.notes?" Note: "+i.notes:""} ${money(+i.price||0)}`));
+  [...items].sort((a,b)=>a.person.localeCompare(b.person)).forEach(i=>lines.push(`- ${i.person}: ${i.item}${i.details?" ("+i.details+")":""}${i.notes?" Request: "+i.notes:""} ${money(+i.price||0)}`));
   lines.push("",`Menu total: ${money(items.reduce((s,i)=>s+(+i.price||0),0))}`);
   if(order.notes)lines.push("","Kitchen notes: "+order.notes);
   return lines.join("\n");
@@ -380,6 +380,7 @@ async function orderView(id){
   });
  }
  async function refresh(){try{const r=await api("get",{id});const was=order.status;order=r.order;items=r.items;renderTicket();if(was!==order.status||!$("#orgBox").innerHTML||closed())renderOrg();else{const c=$("#send");if(c)c.disabled=!items.length;const w=$("#cntWrap");if(w)w.innerHTML=countsHtml()}if(was!==order.status)renderMenu()}catch(e){}}
+ document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.id==="bnote"){e.preventDefault();$("#bld [data-add]")?.click()}});
  renderMenu();renderTicket();renderOrg();
  poll=setInterval(()=>{if(document.visibilityState==="visible"&&!closed())refresh()},15000);
 }
