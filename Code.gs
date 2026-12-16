@@ -159,7 +159,7 @@ function sendEmails_(o, items, taxBlob) {
     '<br>Organizer: ' + esc(o.organizer) + ' · ' + esc(o.phone) + ' · ' + esc(o.email) +
     '<br>Tax-exempt: ' + (o.taxExempt === true || o.taxExempt === 'TRUE' ? 'Yes' + (o.taxId ? ' · Federal tax ID: ' + esc(o.taxId) : '') + (o.taxFileUrl ? ' (<a href="' + esc(o.taxFileUrl) + '">certificate</a>)' : '') : 'No') +
     '<br>Payment: ' + esc(o.pay) + '</p>' +
-    (o.notes ? '<p><b>Kitchen notes:</b> ' + esc(o.notes) + '</p>' : '') +
+    (o.notes ? '<p><b>Notes:</b> ' + esc(o.notes) + '</p>' : '') +
     (o.finalNotes ? '<p><b>Organizer notes:</b> ' + esc(o.finalNotes) + '</p>' : '');
   const table = '<table style="border-collapse:collapse;width:100%;max-width:640px;font-family:Arial,sans-serif;font-size:14px"><tr style="background:#53bdd7"><th style="padding:6px;text-align:left">Name (label)</th><th style="padding:6px;text-align:left">Meal</th><th style="padding:6px;text-align:right">Price</th></tr>' + rows +
     '<tr><td></td><td style="padding:6px;text-align:right"><b>Menu total</b></td><td style="padding:6px;text-align:right"><b>' + money(total) + '</b></td></tr></table>';
