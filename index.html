@@ -109,6 +109,12 @@ textarea{min-height:76px;resize:vertical}
 .counts li{break-inside:avoid;display:flex;justify-content:space-between;gap:8px;border-bottom:1px dotted var(--line);padding:3px 0}
 .done{background:var(--lime);color:#231f20;padding:14px 16px;font-weight:600;border:3px solid var(--ink)}
 .done b{font-family:Oswald,sans-serif;font-size:20px;display:block}
+.ac{position:relative}
+.acl{position:absolute;left:0;right:0;top:100%;z-index:20;background:var(--card);border:2px solid var(--ink);border-top:0;max-height:260px;overflow:auto;box-shadow:0 8px 18px rgba(0,0,0,.15)}
+.acl button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-bottom:1px solid var(--line);background:none;cursor:pointer;font-size:15px;line-height:1.3}
+.acl button small{display:block;color:var(--mut);font-size:13px}
+.acl button:hover,.acl button[aria-selected=true]{background:var(--zebra)}
+.acl .acf{padding:6px 12px;font-size:11px;color:var(--mut)}
 .mob{display:none}
 @media(max-width:880px){.mob{display:flex;position:sticky;bottom:0;z-index:5;justify-content:space-between;align-items:center;gap:10px;background:var(--ink);color:var(--bg);padding:10px max(5vw,16px);padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));font-weight:700}.mob a{color:var(--blue)}}
 .demo{max-width:1240px;margin:10px auto 0;font-size:13.5px;color:var(--mut)}
@@ -175,25 +181,44 @@ const fmtDl=s=>{if(!s)return "";const d=new Date(s);return isNaN(d)?"":d.toLocal
 /* ===== data layer: Google Sheet backend, or this-browser preview ===== */
 const LOCAL=!BACKEND_URL;
 const store={load(){return ls.get("revel-team-db",{orders:{},items:{}})},save(d){ls.set("revel-team-db",d)}};
-const strip=o=>{const c={...o};delete c.key;return c};
+const strip=o=>{const c={...o};delete c.key;delete c.taxId;return c};
 async function api(action,data={}){
  if(!LOCAL){
   const r=await fetch(BACKEND_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,...data})});
   const j=await r.json();if(j.error)throw new Error(j.error);return j;
  }
  const db=store.load();const now=new Date().toISOString();
- if(action==="create"){const id=rid(7),key=rid(10);db.orders[id]={...data.order,id,key,status:"open",createdAt:now};store.save(db);return {order:strip(db.orders[id]),key}}
+ if(action==="create"){const id=rid(7),key=rid(10);db.orders[id]={...data.order,id,key,status:"open",createdAt:now,hasTaxDoc:!!(data.taxFile&&data.taxFile.data),taxFileName:data.taxFile?data.taxFile.name:""};store.save(db);return {order:strip(db.orders[id]),key}}
  const o=db.orders[data.id];if(!o)throw new Error("We couldn't find that order. Check the link.");
  if(action==="get")return {order:strip(o),items:Object.values(db.items).filter(i=>i.orderId===o.id).map(i=>{const c={...i};delete c.token;return c}).sort((a,b)=>a.at<b.at?-1:1)};
  if(action==="addItem"){if(o.status!=="open")throw new Error("This order has already been sent to Revel.");const id=rid(9),token=rid(10);db.items[id]={...data.item,id,orderId:o.id,token,at:now};store.save(db);return {id,token}}
  if(action==="removeItem"){const it=db.items[data.itemId];if(!it||it.orderId!==o.id)throw new Error("That meal is already gone.");if(o.status!=="open")throw new Error("This order has already been sent.");if(it.token!==data.token&&o.key!==data.key)throw new Error("Only the person who added it, or the organizer, can remove it.");delete db.items[data.itemId];store.save(db);return {ok:true}}
- if(action==="submit"){if(o.key!==data.key)throw new Error("Only the organizer can send the order.");Object.assign(o,{status:"submitted",submittedAt:now,pay:data.pay,finalNotes:data.notes,taxFile:data.taxFile?data.taxFile.name:""});store.save(db);return {order:strip(o),emailed:false}}
+ if(action==="submit"){if(o.key!==data.key)throw new Error("Only the organizer can send the order.");Object.assign(o,{status:"submitted",submittedAt:now,pay:data.pay,finalNotes:data.notes});if(data.taxFile)Object.assign(o,{hasTaxDoc:true,taxFileName:data.taxFile.name});if(data.taxId)o.taxId=data.taxId;store.save(db);return {order:strip(o),emailed:false}}
  throw new Error("Unknown action");
 }
 
 /* ===== per-browser memory: my name, my meals, organizer keys ===== */
 const mem=ls.get("revel-team-me",{name:"",tokens:{},keys:{}});
 const saveMem=()=>ls.set("revel-team-me",mem);
+
+/* ===== address suggestions: Photon (OpenStreetMap), favoring St. Louis; does nothing if unreachable ===== */
+function addrSuggest(inp,box){let t=0,seq=0,opts=[],sel=-1;
+ const ST={Missouri:"MO",Illinois:"IL",Kansas:"KS",Iowa:"IA",Arkansas:"AR",Kentucky:"KY",Tennessee:"TN",Oklahoma:"OK",Nebraska:"NE",Indiana:"IN"};
+ const close=()=>{box.hidden=true;inp.setAttribute("aria-expanded","false");sel=-1};
+ const fmt=p=>{const isRoad=p.osm_key==="highway";const street=[p.housenumber,isRoad?(p.street||p.name):p.street].filter(Boolean).join(" ");if(isRoad)p={...p,name:""};const place=p.name&&p.name!==p.street&&p.name!==street?p.name:"";const st=ST[p.state]||p.state||"";const line2=[p.city||p.district||p.county,[st,p.postcode].filter(Boolean).join(" ")].filter(Boolean).join(", ");const main=place||street||p.name||"";const sub=place?[street,line2].filter(Boolean).join(", "):line2;return {main,sub,full:[place,street,line2].filter(Boolean).join(", ")}};
+ const show=()=>{if(!opts.length){close();return}box.innerHTML=opts.map((o,i)=>`<button type="button" role="option" id="ao${i}" aria-selected="${i===sel}" data-i="${i}">${esc(o.main)}${o.sub?`<small>${esc(o.sub)}</small>`:""}</button>`).join("")+`<div class="acf">Address suggestions © OpenStreetMap</div>`;box.hidden=false;inp.setAttribute("aria-expanded","true")};
+ const pick=i=>{const o=opts[i];if(!o)return;inp.value=o.full;close()};
+ inp.addEventListener("input",e=>{if(!e.isTrusted)return;clearTimeout(t);const q=inp.value.trim();if(q.length<3){opts=[];close();return}t=setTimeout(async()=>{const my=++seq;try{const base=`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=en&lat=38.62&lon=-90.33&zoom=11&location_bias_scale=0.1`;const BB="&bbox=-91.2,38.2,-89.6,39.15",get=async u=>((await (await fetch(u)).json()).features||[]).map(f=>({...(f.properties||{})}));
+  let ps=await get(base+BB);if(my!==seq)return;
+  const nm=q.match(/^\s*(\d+[A-Za-z]?)\s+(.{2,})$/);
+  if(!ps.length&&nm){ps=(await get(`https://photon.komoot.io/api/?q=${encodeURIComponent(nm[2])}&limit=8&lang=en&lat=38.62&lon=-90.33&zoom=11&location_bias_scale=0.1`+BB)).filter(p=>p.osm_key==="highway"||p.street).map(p=>p.osm_key==="highway"?{...p,housenumber:nm[1]}:p);if(my!==seq)return}
+  if(!ps.length){ps=await get(base);if(my!==seq)return}
+  if(nm)ps=ps.map(p=>p.osm_key==="highway"&&!p.housenumber?{...p,housenumber:nm[1]}:p);
+  const seen=new Set();opts=ps.filter(p=>(p.countrycode||"").toUpperCase()==="US").map(fmt).filter(o=>o.full&&!seen.has(o.full)&&seen.add(o.full)).slice(0,5);sel=-1;show()}catch(err){opts=[];close()}},250)});
+ inp.addEventListener("keydown",e=>{if(box.hidden)return;if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();sel=(sel+(e.key==="ArrowDown"?1:-1)+opts.length)%opts.length;show();inp.setAttribute("aria-activedescendant","ao"+sel)}else if(e.key==="Enter"&&sel>=0){e.preventDefault();pick(sel)}else if(e.key==="Escape")close()});
+ box.addEventListener("mousedown",e=>e.preventDefault());
+ box.addEventListener("click",e=>{const b=e.target.closest("[data-i]");if(b)pick(+b.dataset.i)});
+ inp.addEventListener("blur",()=>setTimeout(close,120));}
 
 /* ===== router ===== */
 const app=$("#app");let poll=null;
@@ -229,12 +254,13 @@ function homeView(){
   <div class="fld"><label for="f-date">Date <i>*</i></label><input type="date" id="f-date" required></div>
   <div class="fld"><label for="f-time">Time <i>*</i></label><input type="time" id="f-time" required></div>
   <div class="fld full"><span class="lb">Delivery or pickup</span><div class="seg" id="f-mode"><button type="button" aria-pressed="true" data-v="Delivery">Delivery</button><button type="button" aria-pressed="false" data-v="Pickup">Pickup</button></div></div>
-  <div class="fld full" id="addrWrap"><label for="f-addr">Delivery address <i>*</i></label><input type="text" id="f-addr" maxlength="160" placeholder="Venue, street, city, ZIP" autocomplete="street-address"></div>
+  <div class="fld full" id="addrWrap"><label for="f-addr">Delivery address <i>*</i></label><div class="ac"><input type="text" id="f-addr" maxlength="160" placeholder="Start typing the venue or street address" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="addrL"><div class="acl" id="addrL" role="listbox" hidden></div></div></div>
   <div class="fld"><label for="f-loc">Revel location</label><select id="f-loc">${LOCS.map(l=>`<option>${l}</option>`).join("")}</select></div>
-  <div class="fld"><label for="f-dl">Everyone orders by</label><input type="datetime-local" id="f-dl"></div>
+  <div class="fld"><label for="f-dl">Everyone orders by</label><input type="datetime-local" id="f-dl"><span class="mut">Must be before the order date and time.</span></div>
  </div>
  <div class="step"><div class="dot"><small>STEP</small><b>3</b></div><h2>Extras</h2></div>
- <label class="check"><input type="checkbox" id="f-tax"> We're tax-exempt (you'll attach the form when you send the order)</label>
+ <label class="check"><input type="checkbox" id="f-tax"> We're tax-exempt</label>
+ <div id="taxW" hidden><div class="grid2"><div class="fld"><label for="f-taxid">Federal tax ID (EIN) <i>*</i></label><input type="text" id="f-taxid" maxlength="40" autocomplete="off" placeholder="e.g. 43-0653611"></div><div class="fld"><label for="f-taxdoc">Tax-exempt certificate <i>*</i></label><input type="file" id="f-taxdoc" accept=".pdf,image/*"></div></div><p class="mut" style="margin-top:6px">PDF or photo, up to 8 MB. It goes to Revel with your order.</p></div>
  <div class="fld" style="margin-top:8px"><label for="f-notes">Notes for the kitchen</label><textarea id="f-notes" maxlength="500" placeholder="Allergies, drop-off instructions, utensils, plates…"></textarea></div>
  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:18px"><button class="btn pk" type="submit">Create our order link</button><span class="msg" id="nmsg" role="status"></span></div>
  </form></section>
@@ -246,15 +272,26 @@ function homeView(){
  ${mine.length?`<div class="org"><h3>Orders you started on this device</h3><div class="in" id="myorders"><p class="mut">Loading…</p></div></div>`:""}
  </aside></div>`;
  const t=new Date();t.setDate(t.getDate()+3);$("#f-date").value=`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,"0")}-${String(t.getDate()).padStart(2,"0")}`;$("#f-time").value="12:00";
- let mode="Delivery";
+ const pad=n=>String(n).padStart(2,"0"),localNow=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`};
+ const limitDl=()=>{const d=$("#f-date").value,t=$("#f-time").value,dl=$("#f-dl");dl.min=localNow();if(d&&t)dl.max=`${d}T${t}`;else dl.removeAttribute("max")};
+ $("#f-date").min=localNow().slice(0,10);
+ ["#f-date","#f-time"].forEach(k=>$(k).addEventListener("change",limitDl));limitDl();
+ let mode="Delivery",taxFile=null;
+ $("#f-tax").addEventListener("change",e=>{$("#taxW").hidden=!e.target.checked});
+ $("#f-taxdoc").addEventListener("change",e=>{taxFile=null;const f=e.target.files[0];if(!f)return;if(f.size>8e6){$("#nmsg").textContent="That file is over 8 MB. Try a smaller PDF or photo.";e.target.value="";return}const rd=new FileReader();rd.onload=()=>{taxFile={name:f.name,type:f.type,data:String(rd.result).split(",")[1]}};rd.readAsDataURL(f)});
+ addrSuggest($("#f-addr"),$("#addrL"));
  $("#f-mode").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;mode=b.dataset.v;$("#f-mode").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));$("#addrWrap").hidden=mode!=="Delivery"});
  $("#new").addEventListener("submit",async e=>{
   e.preventDefault();const v=id=>$(id).value.trim();const msg=$("#nmsg");
   const need=[["#f-team","team name"],["#f-org","your name"],["#f-phone","phone"],["#f-email","email"],["#f-date","date"],["#f-time","time"]];if(mode==="Delivery")need.push(["#f-addr","delivery address"]);
   const miss=need.find(([s])=>!v(s));if(miss){msg.textContent="Please add your "+miss[1]+".";$(miss[0]).focus();return}
   if(!/^\S+@\S+\.\S+$/.test(v("#f-email"))){msg.textContent="That email doesn't look right.";$("#f-email").focus();return}
+  const when=`${v("#f-date")}T${v("#f-time")}`;
+  if(when<localNow()){msg.textContent="The order date and time is in the past.";$("#f-date").focus();return}
+  if(v("#f-dl")){if(v("#f-dl")>=when){msg.textContent="The order cut-off has to be before the order date and time.";$("#f-dl").focus();return}if(v("#f-dl")<localNow()){msg.textContent="The order cut-off is already in the past.";$("#f-dl").focus();return}}
+  if($("#f-tax").checked){if(!v("#f-taxid")){msg.textContent="Please add your federal tax ID.";$("#f-taxid").focus();return}if(!$("#f-taxdoc").files.length){msg.textContent="Please upload your tax-exempt certificate.";$("#f-taxdoc").focus();return}if(!taxFile){msg.textContent="Your certificate is still loading. Try again in a second.";return}}
   msg.textContent="Creating…";
-  try{const r=await api("create",{order:{team:v("#f-team"),organizer:v("#f-org"),phone:v("#f-phone"),email:v("#f-email"),date:v("#f-date"),time:v("#f-time"),mode,address:mode==="Delivery"?v("#f-addr"):"",location:$("#f-loc").value,deadline:v("#f-dl"),taxExempt:$("#f-tax").checked,notes:v("#f-notes")}});
+  try{const r=await api("create",{order:{team:v("#f-team"),organizer:v("#f-org"),phone:v("#f-phone"),email:v("#f-email"),date:v("#f-date"),time:v("#f-time"),mode,address:mode==="Delivery"?v("#f-addr"):"",location:$("#f-loc").value,deadline:v("#f-dl"),taxExempt:$("#f-tax").checked,taxId:$("#f-tax").checked?v("#f-taxid"):"",notes:v("#f-notes")},taxFile:$("#f-tax").checked?taxFile:null});
    mem.keys[r.order.id]=r.key;if(!mem.name)mem.name=v("#f-org");saveMem();location.hash="o-"+r.order.id;
   }catch(err){msg.textContent=err.message||"Something went wrong. Try again."}
  });
@@ -347,7 +384,7 @@ async function orderView(id){
  function alertBox(t){const m=$("#amsg")||$("#omsg");if(m)m.textContent=t}
 
  function emailText(){
-  const lines=[`TEAM ORDER: ${order.team}`,`${fmtDate(order.date)} at ${fmtTime(order.time)} · ${order.mode}${order.mode==="Delivery"?" to "+order.address:" at "+order.location}`,`Revel location: ${order.location}`,`Organizer: ${order.organizer} · ${order.phone} · ${order.email}`,`Tax-exempt: ${order.taxExempt?"Yes":"No"}`,"",`MEALS BY NAME (${items.length} items)`];
+  const lines=[`TEAM ORDER: ${order.team}`,`${fmtDate(order.date)} at ${fmtTime(order.time)} · ${order.mode}${order.mode==="Delivery"?" to "+order.address:" at "+order.location}`,`Revel location: ${order.location}`,`Organizer: ${order.organizer} · ${order.phone} · ${order.email}`,`Tax-exempt: ${order.taxExempt?"Yes (tax ID and certificate sent separately)":"No"}`,"",`MEALS BY NAME (${items.length} items)`];
   [...items].sort((a,b)=>a.person.localeCompare(b.person)).forEach(i=>lines.push(`- ${i.person}: ${i.item}${i.details?" ("+i.details+")":""}${i.notes?" Request: "+i.notes:""} ${money(+i.price||0)}`));
   lines.push("",`Menu total: ${money(items.reduce((s,i)=>s+(+i.price||0),0))}`);
   if(order.notes)lines.push("","Kitchen notes: "+order.notes);
@@ -363,7 +400,7 @@ async function orderView(id){
   <div class="fld"><span class="lb">Your organizer link (keep it private)</span><span class="mut" style="overflow-wrap:anywhere">${esc(share+"-"+mem.keys[id])}</span><span class="mut">Open this on another phone or laptop to manage the order there.</span></div>
   <div id="cntWrap">${countsHtml()}</div>
   <div class="fld"><span class="lb">How would you like to pay?</span><div class="seg" id="pay"><button type="button" aria-pressed="true" data-v="Email me a Toast invoice">Email me an invoice</button><button type="button" aria-pressed="false" data-v="Call me for a card">Call me for a card</button></div></div>
-  ${order.taxExempt?`<div class="fld"><label for="tax">Tax-exempt form (PDF or photo)</label><input type="file" id="tax" accept="application/pdf,image/*"><span class="mut" id="taxn">Required for tax-exempt orders. Under 5 MB.</span></div>`:""}
+  ${order.taxExempt?(order.hasTaxDoc?`<p class="mut">Tax-exempt: your tax ID and certificate are on file and go to Revel with the order.</p>`:`<div class="fld"><label for="taxid2">Federal tax ID (EIN)</label><input type="text" id="taxid2" maxlength="40" autocomplete="off"></div><div class="fld"><label for="tax">Tax-exempt certificate (PDF or photo)</label><input type="file" id="tax" accept="application/pdf,image/*"><span class="mut" id="taxn">Required for tax-exempt orders. Up to 8 MB.</span></div>`):""}
   <div class="fld"><label for="fn">Last notes for Revel</label><textarea id="fn" maxlength="500" placeholder="Headcount changes, drop-off contact, utensils…"></textarea></div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button class="btn pk" type="button" id="send" ${items.length?"":"disabled"}>Send order to Revel</button><span class="msg" id="omsg" role="status"></span></div>
   <p class="mut">Sending locks the order so no one can change it. We'll enter it in Toast and email you the invoice to pay online.</p>
@@ -372,11 +409,11 @@ async function orderView(id){
   let pay="Email me a Toast invoice";
   $("#pay").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;pay=b.dataset.v;$("#pay").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))});
   let taxFile=null;
-  $("#tax")?.addEventListener("change",e=>{const f=e.target.files[0];if(!f)return;if(f.size>5e6){$("#taxn").textContent="That file is over 5 MB. Try a smaller PDF or photo.";e.target.value="";return}const rd=new FileReader();rd.onload=()=>{taxFile={name:f.name,type:f.type,data:String(rd.result).split(",")[1]};$("#taxn").textContent="Attached: "+f.name};rd.readAsDataURL(f)});
+  $("#tax")?.addEventListener("change",e=>{const f=e.target.files[0];if(!f)return;if(f.size>8e6){$("#taxn").textContent="That file is over 8 MB. Try a smaller PDF or photo.";e.target.value="";return}const rd=new FileReader();rd.onload=()=>{taxFile={name:f.name,type:f.type,data:String(rd.result).split(",")[1]};$("#taxn").textContent="Attached: "+f.name};rd.readAsDataURL(f)});
   $("#send").addEventListener("click",async()=>{
-   const m=$("#omsg");if(order.taxExempt&&!taxFile){m.textContent="Attach your tax-exempt form first.";return}
+   const m=$("#omsg");if(order.taxExempt&&!order.hasTaxDoc&&!taxFile){m.textContent="Attach your tax-exempt certificate first.";return}
    $("#send").disabled=true;m.textContent="Sending…";
-   try{const r=await api("submit",{id,key:mem.keys[id],pay,notes:$("#fn").value.trim(),taxFile});order=r.order;
+   try{const r=await api("submit",{id,key:mem.keys[id],pay,notes:$("#fn").value.trim(),taxFile,taxId:($("#taxid2")?.value||"").trim()});order=r.order;
     if(LOCAL||!r.emailed){const sub=encodeURIComponent(`Team order: ${order.team} · ${fmtDate(order.date)}`);const body=encodeURIComponent(emailText()+`\n\nPayment: ${pay}`+(order.finalNotes?`\nNotes: ${order.finalNotes}`:""));
      $("#menuSec").insertAdjacentHTML("afterbegin",`<div class="done" style="margin-bottom:16px"><b>Order locked</b>Preview mode can't send email. <a href="mailto:${REVEL_EMAIL}?subject=${sub}&body=${body}" style="color:inherit;font-weight:700">Email it to ${REVEL_EMAIL}</a> to finish.</div>`)}
     await refresh();

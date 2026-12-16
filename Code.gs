@@ -36,9 +36,10 @@ function sheet_(name, headers) {
   const ss = SpreadsheetApp.openById(SHEET_ID);
   let sh = ss.getSheetByName(name);
   if (!sh) { sh = ss.insertSheet(name); sh.appendRow(headers); sh.setFrozenRows(1); }
+  else if (sh.getLastColumn() < headers.length) sh.getRange(1, 1, 1, headers.length).setValues([headers]);
   return sh;
 }
-const ORD_H = ['id', 'key', 'status', 'team', 'organizer', 'phone', 'email', 'date', 'time', 'mode', 'address', 'location', 'deadline', 'taxExempt', 'notes', 'pay', 'finalNotes', 'taxFileUrl', 'createdAt', 'submittedAt'];
+const ORD_H = ['id', 'key', 'status', 'team', 'organizer', 'phone', 'email', 'date', 'time', 'mode', 'address', 'location', 'deadline', 'taxExempt', 'notes', 'pay', 'finalNotes', 'taxFileUrl', 'createdAt', 'submittedAt', 'taxId'];
 const ITEM_H = ['id', 'orderId', 'token', 'person', 'item', 'cat', 'details', 'notes', 'price', 'at'];
 const orders_ = () => sheet_('Orders', ORD_H);
 const items_ = () => sheet_('Items', ITEM_H);
@@ -58,7 +59,12 @@ function rid_(n) {
 const clip_ = (s, n) => String(s == null ? '' : s).slice(0, n);
 // Stored as plain text so Sheets never turns dates, times, phones or '=' into numbers or formulas
 const txt_ = v => typeof v === 'string' && v !== '' ? "'" + v : v;
-const publicOrder_ = o => { const c = {}; ORD_H.forEach(h => { if (h !== 'key') c[h] = o[h]; }); c.taxExempt = o.taxExempt === true || o.taxExempt === 'TRUE'; return c; };
+const PRIVATE_ = ['key', 'taxId', 'taxFileUrl'];
+const publicOrder_ = o => { const c = {}; ORD_H.forEach(h => { if (PRIVATE_.indexOf(h) < 0) c[h] = o[h]; }); c.taxExempt = o.taxExempt === true || o.taxExempt === 'TRUE'; c.hasTaxDoc = !!o.taxFileUrl; return c; };
+function saveTaxDoc_(team, f) {
+  const blob = Utilities.newBlob(Utilities.base64Decode(f.data), f.type || 'application/pdf', clip_(team + ' tax form - ' + f.name, 120));
+  return { blob: blob, url: taxFolder_().createFile(blob).getUrl() };
+}
 
 // ===== actions =====
 function handle_(req) {
@@ -71,8 +77,9 @@ function handle_(req) {
       id, key, status: 'open', team: clip_(o.team, 60), organizer: clip_(o.organizer, 60), phone: clip_(o.phone, 30),
       email: clip_(o.email, 80), date: clip_(o.date, 10), time: clip_(o.time, 5), mode: o.mode === 'Pickup' ? 'Pickup' : 'Delivery',
       address: clip_(o.address, 160), location: clip_(o.location, 20), deadline: clip_(o.deadline, 16), taxExempt: !!o.taxExempt,
-      notes: clip_(o.notes, 500), pay: '', finalNotes: '', taxFileUrl: '', createdAt: now, submittedAt: ''
+      notes: clip_(o.notes, 500), pay: '', finalNotes: '', taxFileUrl: '', createdAt: now, submittedAt: '', taxId: o.taxExempt ? clip_(o.taxId, 40) : ''
     };
+    if (o.taxExempt && req.taxFile && req.taxFile.data) rec.taxFileUrl = saveTaxDoc_(rec.team, req.taxFile).url;
     orders_().appendRow(ORD_H.map(h => txt_(rec[h])));
     return { order: publicOrder_(rec), key };
   }
@@ -110,11 +117,10 @@ function handle_(req) {
   if (a === 'submit') {
     if (String(o.key) !== String(req.key)) throw new Error('Only the organizer can send the order.');
     if (o.status !== 'open') throw new Error('This order was already sent.');
-    let taxUrl = '', taxBlob = null;
-    if (req.taxFile && req.taxFile.data) {
-      taxBlob = Utilities.newBlob(Utilities.base64Decode(req.taxFile.data), req.taxFile.type || 'application/pdf', clip_(o.team + ' tax form - ' + req.taxFile.name, 120));
-      taxUrl = taxFolder_().createFile(taxBlob).getUrl();
-    }
+    let taxUrl = String(o.taxFileUrl || ''), taxBlob = null;
+    if (req.taxFile && req.taxFile.data) { const t = saveTaxDoc_(o.team, req.taxFile); taxBlob = t.blob; taxUrl = t.url; }
+    else if (taxUrl) { try { taxBlob = DriveApp.getFileById(taxUrl.match(/[-\w]{25,}/)[0]).getBlob(); } catch (x) {} }
+    if (req.taxId && !o.taxId) { const sh0 = orders_(); sh0.getRange(o._row, ORD_H.indexOf('taxId') + 1).setValue(txt_(clip_(req.taxId, 40))); o.taxId = clip_(req.taxId, 40); }
     const now = new Date().toISOString();
     const sh = orders_();
     const set = (h, v) => sh.getRange(o._row, ORD_H.indexOf(h) + 1).setValue(v);
@@ -151,7 +157,7 @@ function sendEmails_(o, items, taxBlob) {
 
   const info = '<p><b>' + esc(o.team) + '</b><br>' + esc(when) + '<br>' + esc(where) + '<br>Revel location: ' + esc(o.location) +
     '<br>Organizer: ' + esc(o.organizer) + ' · ' + esc(o.phone) + ' · ' + esc(o.email) +
-    '<br>Tax-exempt: ' + (o.taxExempt === true || o.taxExempt === 'TRUE' ? 'Yes' + (o.taxFileUrl ? ' (<a href="' + esc(o.taxFileUrl) + '">form</a>)' : '') : 'No') +
+    '<br>Tax-exempt: ' + (o.taxExempt === true || o.taxExempt === 'TRUE' ? 'Yes' + (o.taxId ? ' · Federal tax ID: ' + esc(o.taxId) : '') + (o.taxFileUrl ? ' (<a href="' + esc(o.taxFileUrl) + '">certificate</a>)' : '') : 'No') +
     '<br>Payment: ' + esc(o.pay) + '</p>' +
     (o.notes ? '<p><b>Kitchen notes:</b> ' + esc(o.notes) + '</p>' : '') +
     (o.finalNotes ? '<p><b>Organizer notes:</b> ' + esc(o.finalNotes) + '</p>' : '');
