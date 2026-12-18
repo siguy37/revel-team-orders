@@ -142,6 +142,8 @@ footer{max-width:1240px;margin:0 auto;padding-bottom:40px;font-size:14px;color:v
 /* ===== SETTINGS: paste your Google Apps Script web app URL here once deployed ===== */
 const BACKEND_URL = "https://script.google.com/macros/s/AKfycbx35sHKmT9kX1FUTdxqOHIclKTM8G7UJUrqknU9jX6zTuI8ygpgI-2tYwyVvHOzOWH9CQ/exec";
 const REVEL_EMAIL = "admin@eatrevelkitchen.com";
+/* Carly automation that texts Simon & Angelica when an order is sent */
+const TEXT_HOOK = "https://carlyassistant.com/webhooks/workflow/tcb0wpgu4PckYEpb2FodYr4V6M8cFYXuVnfcT-8OP6w";
 
 /* ===== MENU (prices from the current online menu; final price is set on the invoice) ===== */
 const BASES=["White Rice","Brown Rice","Quinoa","Cauliflower Rice"];
@@ -414,6 +416,7 @@ async function orderView(id){
    const m=$("#omsg");if(order.taxExempt&&!order.hasTaxDoc&&!taxFile){m.textContent="Attach your tax-exempt certificate first.";return}
    $("#send").disabled=true;m.textContent="Sending…";
    try{const r=await api("submit",{id,key:mem.keys[id],pay,notes:$("#fn").value.trim(),taxFile,taxId:($("#taxid2")?.value||"").trim()});order=r.order;
+    if(!LOCAL&&TEXT_HOOK){try{const ppl=new Set(items.map(i=>i.person.trim().toLowerCase())).size;fetch(TEXT_HOOK,{method:"POST",mode:"no-cors",body:new URLSearchParams({kind:"team_order",team:order.team,organizer:order.organizer,phone:order.phone,date:fmtDate(order.date),time:fmtTime(order.time),mode:order.mode,where:order.mode==="Delivery"?order.address:"Pickup",location:order.location,people:String(ppl),items:String(items.length),total:money(items.reduce((s,i)=>s+(+i.price||0),0)),tax:order.taxExempt?"1":""})}).catch(()=>{})}catch(e){}}
     if(LOCAL||!r.emailed){const sub=encodeURIComponent(`Team order: ${order.team} · ${fmtDate(order.date)}`);const body=encodeURIComponent(emailText()+`\n\nPayment: ${pay}`+(order.finalNotes?`\nNotes: ${order.finalNotes}`:""));
      $("#menuSec").insertAdjacentHTML("afterbegin",`<div class="done" style="margin-bottom:16px"><b>Order locked</b>Preview mode can't send email. <a href="mailto:${REVEL_EMAIL}?subject=${sub}&body=${body}" style="color:inherit;font-weight:700">Email it to ${REVEL_EMAIL}</a> to finish.</div>`)}
     await refresh();
